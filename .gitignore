@@ -2,4 +2,3 @@ __pycache__/
 *.py[cod]
 *.pcap
 *.pcapng
-.pytest_cache/
