@@ -68,7 +68,7 @@ class _Npcap:
         char_p = ctypes.c_char_p  # Строка.
         ptr = ctypes.POINTER  # Указатель на тип.
 
-        def declare(name: str, argtypes: list, result: Any) -> Any:
+        def declare(name: str, argtypes: list, result: Any) -> Any: 
             function = getattr(dll, name)
             function.argtypes = argtypes
             function.restype = result
@@ -154,27 +154,33 @@ def _find_windows_device(api: _Npcap, wanted: str) -> Tuple[bytes, str, str]:
 def _open_npcap(api: _Npcap, raw_name: bytes, label: str) -> Any:
     """Открываю один адаптер через Npcap."""
     errbuf = ctypes.create_string_buffer(256)
-    handle = api.create(raw_name, errbuf)
+    handle = api.create(raw_name, errbuf)  # pcap_create — создаю захват.
     if not handle:
         raise CaptureError("pcap_create({}): {}".format(label, _text(errbuf.value)))
     try:
-        # snaplen — сколько байт пакета брать, promisc — ловить ли чужие пакеты.
-        for step, value in (
-            (api.set_snaplen, SNAPLEN), (api.set_promisc, 1), (api.set_timeout, 100),
-        ):
-            if step(handle, value) != 0:
-                raise CaptureError("настройка {!r}: {}".format(label, api.error(handle)))
+        # pcap_set_snaplen — задаю максимальную длину пакета.
+        if api.set_snaplen(handle, SNAPLEN) != 0:
+            raise CaptureError("настройка {!r}: {}".format(label, api.error(handle)))
+        # pcap_set_promisc — прошу ловить чужие пакеты.
+        if api.set_promisc(handle, 1) != 0:
+            raise CaptureError("настройка {!r}: {}".format(label, api.error(handle)))
+        # pcap_set_timeout — задаю ожидание.
+        if api.set_timeout(handle, 100) != 0:
+            raise CaptureError("настройка {!r}: {}".format(label, api.error(handle)))
+        # pcap_set_immediate_mode — включаю быструю выдачу пакетов.
         if api.set_immediate is not None and api.set_immediate(handle, 1) != 0:
             raise CaptureError("immediate mode {!r}: {}".format(label, api.error(handle)))
-        if api.activate(handle) < 0:  # Отрицательное число — ошибка.
+        # pcap_activate — включаю захват.
+        if api.activate(handle) < 0:
             raise CaptureError("не удалось открыть {!r}: {}".format(label, api.error(handle)))
-        # Нужен Ethernet, иначе вывод и pcap не подойдут.
+        # pcap_datalink — проверяю, что адаптер отдаёт Ethernet-кадры.
         if api.datalink(handle) != LINKTYPE_ETHERNET:
             raise CaptureError(
                 "{!r} не отдаёт обычные Ethernet-кадры. "
                 "Выбери Wi-Fi или Ethernet.".format(label)
             )
-        if api.setnonblock(handle, 1, errbuf) != 0:  # Включаю чтение без ожидания.
+        # pcap_setnonblock — включаю чтение без блокировки.
+        if api.setnonblock(handle, 1, errbuf) != 0:
             raise CaptureError("pcap_setnonblock({}): {}".format(label, _text(errbuf.value)))
         return handle
     except Exception:
@@ -187,7 +193,7 @@ class _WindowsCapture:
 
     def __init__(self, interfaces: Sequence[str]) -> None:
         self._api = _npcap()
-        self._entries: List[Tuple[Any, str]] = []  # Пары «адаптер и подпись».
+        self._entries: List[Tuple[Any, str]] = []  # Пары адаптер и подпись
         self._closed = False
         try:
             seen: Set[bytes] = set()  # Уже открытые адаптеры.
@@ -214,7 +220,7 @@ class _WindowsCapture:
                         # Npcap положит сюда байты пакета.
                         data_ptr = ctypes.POINTER(ctypes.c_ubyte)()
                         # 1 — есть пакет, 0 — пакетов нет, -2 — конец, меньше нуля — ошибка.
-                        code = self._api.next_ex(handle, ctypes.byref(header_ptr), ctypes.byref(data_ptr))
+                        code = self._api.next_ex(handle, ctypes.byref(header_ptr), ctypes.byref(data_ptr)) #читает с интерфейса пакет
                         if code == 0:
                             break
                         if code == -2:
@@ -227,14 +233,14 @@ class _WindowsCapture:
                         header = header_ptr.contents
                         caplen = int(header.caplen)  # Сколько байт сохранили.
                         wire_len = int(header.length)  # Сколько байт было в сети.
-                        data = ctypes.string_at(data_ptr, caplen) if caplen else b""  # Копирую байты.
+                        data = ctypes.string_at(data_ptr, caplen) if caplen else b""  #                       Копирую байты.
                         # Секунды перевожу в наносекунды, микросекунды — в тысячи наносекунд.
                         timestamp_ns = (
                             int(header.ts.tv_sec) * 1_000_000_000
                             + int(header.ts.tv_usec) * 1000
                         )
                         yield CapturedPacket(timestamp_ns, label, data, wire_len)
-                if not got_any:  # Пакетов не было — коротко жду, чтобы не грузить процессор.
+                if not got_any:  # Пакетов не было — жду, чтобы не грузить процессор.
                     stop_event.wait(0.01)
         finally:
             self.close()

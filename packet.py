@@ -113,9 +113,9 @@ def _decode_ipv4(
     payload: bytes, ethernet_line: str, lower: DecodedPacket
 ) -> DecodedPacket:
     """Разбираю IPv4 внутри Ethernet-кадра."""
-    if len(payload) < 20:  # IPv4-заголовок не короче 20 байт.
+    if len(payload) < 20:  # IPv4-заголовок не короче 20 байт
         return lower
-    (first, _tos, total_len, ident, flags_offset, ttl, proto,
+    (first, _tos, total_len, ident, flags_offset, ttl, proto, #flags_offset - флаги и смещение фрагмента 
      checksum, src_raw, dst_raw) = struct.unpack_from("!BBHHHBBH4s4s", payload, 0)  # Разбираю первые 20 байт IPv4.
     version = first >> 4  # Старшие 4 бита — версия.
     ihl = first & 0x0F  # Младшие 4 бита — длина заголовка.
@@ -123,8 +123,8 @@ def _decode_ipv4(
     # Проверяю версию 4 и длину заголовка.
     if version != 4 or ihl < 5 or header_len > len(payload):
         return lower
-    src = ipaddress.IPv4Address(src_raw)  # 4 байта → IP-адрес отправителя.
-    dst = ipaddress.IPv4Address(dst_raw)  # 4 байта → IP-адрес получателя.
+    src = ipaddress.IPv4Address(src_raw)  # IP-адрес отправителя.
+    dst = ipaddress.IPv4Address(dst_raw)  # IP-адрес получателя.
     flags = flags_offset & 0xE000  # Беру только флаги.
     names = []  # Сюда складываю названия флагов.
     if flags & 0x8000:  # RF — резервный флаг
@@ -134,7 +134,7 @@ def _decode_ipv4(
     if flags & 0x2000:  # MF — будут ещё куски
         names.append("MF")
     frag = flags_offset & 0x1FFF  # Смещение фрагмента в блоках по 8 байт.
-    line = (  # Собираю строку IPv4 для -v.
+    line = (  #                                             Собираю строку IPv4 для -v.
         "IPv4: src={} dst={} ttl={} proto={} len={} id=0x{:04x} "
         "flags={} frag={} cksum=0x{:04x}"
     ).format(src, dst, ttl, proto, total_len, ident, "+".join(names) or "none",
@@ -166,8 +166,8 @@ def _decode_ipv6(
         return lower
     # Вытаскиваю flow label из последних 20 бит.
     flow_label = first & 0xFFFFF
-    src = ipaddress.IPv6Address(payload[8:24])  # 16 байт → IP-адрес отправителя.
-    dst = ipaddress.IPv6Address(payload[24:40])  # 16 байт → IP-адрес получателя.
+    src = ipaddress.IPv6Address(payload[8:24])  # IP-адрес отправителя.
+    dst = ipaddress.IPv6Address(payload[24:40])  # IP-адрес получателя.
     line = (  # Собираю строку IPv6 для -v.
         "IPv6: src={} dst={} hop_limit={} next_header={} "
         "payload_len={} flow_label=0x{:05x}"
@@ -183,7 +183,7 @@ def _decode_ipv6(
 
 
 def decode_frame(frame: bytes) -> DecodedPacket:
-    """Разбираю Ethernet-кадр; на плохих данных не падаю."""
+    """Разбираю Ethernet-кадр"""
     if len(frame) < 14:  # Ethernet-заголовок не короче 14 байт.
         dst = _mac_text(frame[0:6]) if len(frame) >= 6 else "?"  # Беру MAC получателя, если он есть.
         src = _mac_text(frame[6:12]) if len(frame) >= 12 else "?"  # Беру MAC отправителя, если он есть.
@@ -229,7 +229,7 @@ def hexdump_lines(frame: bytes) -> List[str]:
     return result
 
 
-def format_packet(
+def format_packet( #итоговый вывод
     interface: str, timestamp_ns: int, frame: bytes, decoded: DecodedPacket,
     verbose: bool = False, show_hex: bool = False, wire_len: Optional[int] = None,
 ) -> str:
@@ -242,7 +242,7 @@ def format_packet(
     if decoded.info:
         summary += " " + decoded.info
     lines = [summary]
-    if verbose:  # Если нужен подробный вывод.
+    if verbose:  # Если нужен подробный вывод (-v), то добавляю строки заголовков.
         lines.extend("    " + layer for layer in decoded.layers)
     if show_hex:  # Если нужен hex-дамп.
         lines.extend(hexdump_lines(frame))

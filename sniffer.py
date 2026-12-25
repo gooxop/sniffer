@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 # Запускаю программу: читаю опции, ловлю пакеты, вывожу и сохраняю результат.
 import argparse
 import ipaddress
@@ -51,15 +49,15 @@ def build_parser() -> argparse.ArgumentParser:
         description="Ловлю пакеты, разбираю заголовки и вывожу результат.",
         epilog="Пример: sniffer -i IFACE -v -x --proto tcp --port 443 -w dump.pcap",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        allow_abbrev=False,  # не разрешаю сокращать --host до --hos
+        allow_abbrev=False,  # не разрешаю сокращать --host до --hosNone
     )
     parser.add_argument("-i", dest="interfaces", action="append", metavar="IFACE",
                         help="интерфейс; можно повторять")
-    parser.add_argument("-w", dest="write", metavar="FILE",
+    parser.add_argument("-w", dest="write", metavar="FILE", #если указано, то сохраняю подходящие пакеты в pcap-файл
                         help="записывать подходящие пакеты в файл pcap")
-    parser.add_argument("-c", dest="count", type=_positive_int, metavar="N",
+    parser.add_argument("-c", dest="count", type=_positive_int, metavar="N", #если указано, то ловлю только N пакетов, потом выхожу
                         help="остановиться после N подходящих пакетов (по умолчанию до Ctrl+C)")
-    parser.add_argument("-v", dest="verbose", action="store_true",
+    parser.add_argument("-v", dest="verbose", action="store_true", #если включено, то выводятся поля заголовков
                         help="показывать поля разобранных заголовков")
     parser.add_argument("-x", dest="show_hex", action="store_true",
                         help="показывать hex-дамп всего кадра")
@@ -90,17 +88,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except FilterError as exc:
         parser.error("ошибка в выражении фильтра: {}".format(exc))
 
-    # Добавляю простые опции к фильтру через and.
+    # Собираю условия из опций и текста фильтра. Например:
+    # --proto udp - ("proto", "udp")
     conditions: List[Tuple] = []
     if args.proto is not None:
         conditions.append(("proto", args.proto))
     if args.host is not None:
-        conditions.append(("host", None, args.host))  # ставлю None — любое направление
+        conditions.append(("host", None, args.host))
     if args.port is not None:
         conditions.append(("port", None, args.port))
     if tree is not None:
         conditions.append(tree)
     expr = None
+    # Склеиваю условия через and: A, B, C - ("and", ("and", A, B), C).
     for condition in conditions:
         expr = condition if expr is None else ("and", expr, condition)
 
@@ -111,7 +111,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     code = 0
 
     def request_stop(_signum: int, _frame: Any) -> None:
-        # Ctrl+C прошу остановиться; текущий пакет успею записать.
+        # Ctrl+C прошу остановиться; текущий пакет успею записать
         stop_event.set()
 
     try:
@@ -125,29 +125,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             except (ValueError, OSError):
                 previous_handlers.pop(signum, None)
 
-        capture = create_capture(args.interfaces)
-        if args.write is not None:
+        capture = create_capture(args.interfaces) #                   Создаю объект захвата пакетов на Windows
+        if args.write is not None: # Создаю pcap-файл для записи.
             writer = PcapWriter(args.write)
 
-        accepted = 0
-        packets = capture.packets(stop_event)
+        accepted = 0  # Считаю только подходящие пакеты.
+        packets = capture.packets(stop_event)  # Получаю поток пакетов.
         try:
-            for captured in packets:
-                decoded = decode_frame(captured.data)
-                if not matches_filter(expr, decoded):
-                    continue
+            for captured in packets:  # Беру пакеты по одному.
+                decoded = decode_frame(captured.data)  # Разбираю байты пакета.
+                if not matches_filter(expr, decoded):  # Проверяю фильтр.
+                    continue  
                 if writer is not None:
                     # Сначала пишу pcap, потом печатаю.
                     writer.write_packet(captured.timestamp_ns, captured.data, captured.wire_len)
+                # Собираю текст для экрана.
                 sys.stdout.write(format_packet(
                     captured.interface, captured.timestamp_ns, captured.data, decoded,
-                    verbose=bool(args.verbose), show_hex=bool(args.show_hex),
+                    verbose=bool(args.verbose), show_hex=bool(args.show_hex), #        формиирование расширенного вывода
                     wire_len=captured.wire_len,
                 ))
                 sys.stdout.flush()  # сразу показываю строку на экране
-                accepted += 1
-                if args.count is not None and accepted >= args.count:
-                    break
+                accepted += 1  # Запоминаю ещё один подходящий пакет.
+                if args.count is not None and accepted >= args.count:  # Дошли до -c N
+                    break  
         finally:
             packets.close()
     except KeyboardInterrupt:

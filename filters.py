@@ -17,6 +17,8 @@ _TOKEN_RE = re.compile(r"\(|\)|[^\s()]+")  # Скобки и слова — от
 
 def parse_filter(text: str) -> Optional[Tuple]:
     """Разбираю строку фильтра; пустая строка — без фильтра."""
+    # Например, "tcp and (port 80 or port 443)" превращается в:
+    # ("and", ("proto", "tcp"), ("or", ("port", None, 80), ("port", None, 443)))
     tokens = _TOKEN_RE.findall(text)  # Получаю список слов.
     if not tokens:  # Пустой фильтр.
         return None
@@ -24,7 +26,7 @@ def parse_filter(text: str) -> Optional[Tuple]:
         raise FilterError("слишком длинное выражение")
     pos = 0  # Номер текущего слова.
 
-    def peek() -> Optional[str]:
+    def peek() -> Optional[str]: # проверяю, есть ли ещё слова и возвращаю текущее слово в нижнем регистре
         return tokens[pos].lower() if pos < len(tokens) else None
 
     def take() -> str:
@@ -32,7 +34,7 @@ def parse_filter(text: str) -> Optional[Tuple]:
         pos += 1
         return tokens[pos - 1].lower()
 
-    def fail(message: str) -> None:
+    def fail(message: str) -> None: # сообщаю об ошибке в фильтре
         where = "в конце выражения" if pos >= len(tokens) else "у токена {!r}".format(tokens[pos])
         raise FilterError("{}; {}".format(message, where))
 
@@ -50,7 +52,7 @@ def parse_filter(text: str) -> Optional[Tuple]:
             return node
         if word in ("tcp", "udp", "ip", "ip6"):  # Простое условие протокола.
             take()
-            return ("proto", word)
+            return ("proto", word)  # tcp - ("proto", "tcp")
 
         qualifier = None  # Направление: src, dst или любое.
         if word in ("src", "dst"):  # Если указано направление.
@@ -73,7 +75,7 @@ def parse_filter(text: str) -> Optional[Tuple]:
                 value: Any = ipaddress.ip_address(raw_argument.split("%", 1)[0])
             except ValueError:
                 raise FilterError("некорректный IP-адрес {!r}".format(raw_argument))
-            return ("host", qualifier, value)
+            return ("host", qualifier, value)  # host 10.0.0.1 - ("host", None, IP-адрес)
         if kind == "net":  # Превращаю текст в сеть.
             if "/" not in raw_argument:
                 raise FilterError("для net нужна маска ADDR/LEN: {!r}".format(raw_argument))
@@ -81,33 +83,33 @@ def parse_filter(text: str) -> Optional[Tuple]:
                 value = ipaddress.ip_network(raw_argument, strict=False)
             except ValueError:
                 raise FilterError("некорректная сеть {!r}".format(raw_argument))
-            return ("net", qualifier, value)
+            return ("net", qualifier, value)  # net 10.0.0.0/24 - ("net", None, сеть)
         try:
             value = int(raw_argument, 10)  # Перевожу порт в число.
         except ValueError:
             raise FilterError("некорректный порт {!r}".format(raw_argument))
         if not 0 <= value <= 65535:  # Проверяю границы порта.
             raise FilterError("порт {} вне диапазона 0..65535".format(value))
-        return ("port", qualifier, value)
+        return ("port", qualifier, value)  # dst port 443 - ("port", "dst", 443)
 
     def parse_not() -> Tuple:
         if peek() == "not":  # "not" переворачивает условие.
             take()
-            return ("not", parse_not())
+            return ("not", parse_not())  # not tcp - ("not", ("proto", "tcp"))
         return primary()
 
     def parse_and() -> Tuple:
         node = parse_not()
         while peek() == "and":  # Склеиваю соседние условия через and.
             take()
-            node = ("and", node, parse_not())
+            node = ("and", node, parse_not())  # tcp and udp - ("and", ("proto", "tcp"), ("proto", "udp"))
         return node
 
     def parse_or() -> Tuple:
         node = parse_and()
         while peek() == "or":  # Склеиваю соседние условия через or.
             take()
-            node = ("or", node, parse_and())
+            node = ("or", node, parse_and())  # tcp or udp - ("or", ("proto", "tcp"), ("proto", "udp"))
         return node
 
     try:

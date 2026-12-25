@@ -10,11 +10,11 @@ class PcapWriter:
     FILE_HEADER = struct.pack(
         "<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, SNAPLEN, LINKTYPE_ETHERNET
     )
-    # Храню секунды, микросекунды, длины в файле и в сети.
+    # Храню секунды, микросекунды, длины в файле и в сети
     RECORD_HEADER = struct.Struct("<IIII")
 
     def __init__(self, path: str) -> None:
-        self._file = open(path, "wb")
+        self._file = open(path, "wb") # открываю файл для записи в бинарном виде
         self._file.write(self.FILE_HEADER)
         self._file.flush()
 
@@ -24,10 +24,10 @@ class PcapWriter:
         usec = nanoseconds // 1000  # перевожу наносекунды в микросекунды для pcap
         self._file.write(self.RECORD_HEADER.pack(
             seconds, usec, len(frame), len(frame) if wire_len is None else int(wire_len)
-        ))
-        self._file.write(frame)
-        # Сразу сохраняю на диск, чтобы Ctrl+C ничего не потерял.
-        self._file.flush()
+        ))#время в секундах, микросекундах, длина кадра в файле, длина кадра в сети
+        self._file.write(frame)#пишу сам кадр в файл
+        # Сразу сохраняю, чтобы Ctrl+C ничего не потерял
+        self._file.flush()#почистить буфер
 
     def close(self) -> None:
         if self._file is not None:

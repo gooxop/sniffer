@@ -12,7 +12,7 @@ class CaptureError(RuntimeError):
 
 
 class CapturedPacket(NamedTuple):
-    timestamp_ns: int  # храню время, наносекунды с 1970 года
+    timestamp_ns: int  # храню время
     interface: str     # храню имя интерфейса из -i
     data: bytes        # храню байты кадра
     wire_len: int      # храню длину кадра в сети
@@ -23,5 +23,5 @@ def create_capture(interfaces: Sequence[str]) -> Any:
         raise CaptureError("не указан интерфейс: -i IFACE")
     if sys.platform != "win32":
         raise CaptureError("захват работает только на Windows с Npcap")
-    from capture_windows import _WindowsCapture
+    from capture_windows import _WindowsCapture #тот кто грузит dll и ловит пакеты
     return _WindowsCapture(interfaces)
